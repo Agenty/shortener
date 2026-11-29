@@ -1,0 +1,43 @@
+name: princeBot whitelist requests
+
+on:
+  issues:
+    types: [opened, reopened]
+  schedule:
+    - cron: '17 * * * *' # hourly, catches anything the issue event missed
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Log decisions without commenting or whitelisting
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: whitelist-requests
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.event_name != 'issues' || startsWith(github.event.issue.title, 'Whitelist request') || contains(github.event.issue.labels.*.name, 'whitelist')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+        working-directory: .github/whitelist
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: node review.mjs
+        working-directory: .github/whitelist
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          SHORTENER_ADMIN_API_KEY: ${{ secrets.SHORTENER_ADMIN_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
