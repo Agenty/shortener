@@ -1,0 +1,9 @@
+{
+  "name": "princebot",
+  "private": true,
+  "type": "module",
+  "description": "Reviews whitelist request issues and whitelists approved domains",
+  "dependencies": {
+    "tldts": "7.0.19"
+  }
+}
