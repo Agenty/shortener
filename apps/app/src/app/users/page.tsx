@@ -26,10 +26,12 @@ import {
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { InviteUserDialog } from "./components/InviteUserDialog";
+import { useAuthUser } from "@/hooks/use-auth-user";
 import type { User } from "@/types/user";
 
 export default function UsersPage() {
   const queryClient = useQueryClient();
+  const { user: me, canManageMembers } = useAuthUser();
   const [editUser, setEditUser] = useState<User | null>(null);
   const [deleteUser, setDeleteUser] = useState<User | null>(null);
 
@@ -57,7 +59,7 @@ export default function UsersPage() {
           <h1 className="text-2xl font-bold tracking-tight">Team Members</h1>
           <p className="text-muted-foreground">Manage your team and invite members</p>
         </div>
-        <InviteUserDialog />
+        {canManageMembers && <InviteUserDialog />}
       </div>
 
       <div className="grid gap-3">
@@ -81,11 +83,16 @@ export default function UsersPage() {
             icon={Users}
             title="No team members yet"
             description="Invite teammates to create, manage and track short links together."
-            action={<InviteUserDialog />}
+            action={canManageMembers ? <InviteUserDialog /> : undefined}
             docs="team-members"
           />
         ) : (
-          users.map((user) => (
+          users.map((user) => {
+            const isOwner = user.role === "Owner";
+            // Only the Owner can edit the Owner, and the Owner can't be removed
+            const canEdit = canManageMembers && (!isOwner || me?.role === "Owner");
+            const canRemove = canManageMembers && !isOwner;
+            return (
             <Card key={user.user_id}>
               <CardContent className="flex items-center justify-between p-4">
                 <div className="flex items-center gap-3">
@@ -100,28 +107,37 @@ export default function UsersPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <Badge variant="default">{user.role}</Badge>
-                  {!user.is_enabled && <Badge variant="outline">Disabled</Badge>}
-                  <DropdownMenu>
-                    <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="h-8 w-8" />}>
-                      <MoreHorizontal className="h-4 w-4" />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      <DropdownMenuItem onClick={() => setEditUser(user)}>
-                        <Pencil className="mr-2 h-4 w-4" /> Edit
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        className="text-destructive"
-                        onClick={() => setDeleteUser(user)}
-                      >
-                        <Trash2 className="mr-2 h-4 w-4" /> Remove
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <Badge variant={user.role === "Owner" ? "default" : "secondary"}>{user.role}</Badge>
+                  {user.status !== "active" && (
+                    <Badge variant="outline" className="capitalize">{user.status}</Badge>
+                  )}
+                  {(canEdit || canRemove) && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="h-8 w-8" />}>
+                        <MoreHorizontal className="h-4 w-4" />
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        {canEdit && (
+                          <DropdownMenuItem onClick={() => setEditUser(user)}>
+                            <Pencil className="mr-2 h-4 w-4" /> Edit
+                          </DropdownMenuItem>
+                        )}
+                        {canRemove && (
+                          <DropdownMenuItem
+                            className="text-destructive"
+                            onClick={() => setDeleteUser(user)}
+                          >
+                            <Trash2 className="mr-2 h-4 w-4" /> Remove
+                          </DropdownMenuItem>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </div>
               </CardContent>
             </Card>
-          ))
+            );
+          })
         )}
       </div>
 

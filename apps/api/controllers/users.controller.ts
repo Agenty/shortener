@@ -12,7 +12,7 @@ import {
   userSchema,
   userUpdateSchema,
 } from '../models/user';
-import { AuthUser } from '../models/auth-user';
+import { AuthUser, RoleType, UserStatus } from '../models/auth-user';
 import { createRoute, z } from '@hono/zod-openapi';
 import { pagedSchema } from '../models/paged';
 import { HTTPException } from 'hono/http-exception';
@@ -26,6 +26,33 @@ import { API_SAMPLES } from '../helper/api-samples';
 import { tableSchema } from '../models/table';
 
 const users = createApi();
+
+/** Only the account Owner and Admins can add, edit or remove members */
+const assertCanManage = (authUser: AuthUser) => {
+  if (authUser.role !== RoleType.Owner && authUser.role !== RoleType.Admin) {
+    throw new HTTPException(403, {
+      message: 'Only the account owner or an admin can manage team members',
+    });
+  }
+};
+
+/** The Owner role is set at sign up and can't be given to anyone */
+const assertAssignableRole = (role?: RoleType) => {
+  if (role === RoleType.Owner) {
+    throw new HTTPException(403, {
+      message: 'The Owner role cannot be assigned',
+    });
+  }
+};
+
+/** The Owner can't be removed, and only the Owner can edit their own member record */
+const assertCanChangeTarget = (authUser: AuthUser, target: User) => {
+  if (target.role === RoleType.Owner && authUser.role !== RoleType.Owner) {
+    throw new HTTPException(403, {
+      message: 'The account owner cannot be changed by other members',
+    });
+  }
+};
 
 users.openapi(
   createRoute({
@@ -88,11 +115,12 @@ users.openapi(
           },
         },
       },
-      ...errorResponses(400, 401, 402),
+      ...errorResponses(400, 401, 402, 403),
     } as any,
   }),
   async (ctx) => {
     const authUser: AuthUser = ctx.req['user'];
+    assertCanManage(authUser);
     if (!authUser.users_limit) {
       throw new HTTPException(402, {
         message: `Your plan doesn't have access to this API, upgrade your plan`,
@@ -105,6 +133,7 @@ users.openapi(
       });
     }
     const data = ctx.req.valid('json') as User;
+    assertAssignableRole(data.role);
     const result = await createUser(ctx.env, authUser, data);
     return ctx.json(result, 200);
   }
@@ -172,13 +201,26 @@ users.openapi(
           },
         },
       },
-      ...errorResponses(400, 401, 404),
+      ...errorResponses(400, 401, 403, 404),
     } as any,
   }),
   async (ctx) => {
     const data = ctx.req.valid('json') as UserUpdate;
     const { id } = ctx.req.valid('param');
     const authUser: AuthUser = ctx.req['user'];
+    assertCanManage(authUser);
+    const target = await getUserById(ctx.env, authUser, id);
+    if (!target) {
+      throw new HTTPException(404, { message: `No user found with id: ${id}` });
+    }
+    assertCanChangeTarget(authUser, target);
+    if (target.role === RoleType.Owner) {
+      // The Owner can rename themselves but keeps the role and stays active
+      data.role = RoleType.Owner;
+      data.status = UserStatus.active;
+    } else {
+      assertAssignableRole(data.role);
+    }
     const result = await updateUser(ctx.env, authUser, id, data);
     if (!result) {
       throw new HTTPException(404, { message: `No user found with id: ${id}` });
@@ -208,12 +250,22 @@ users.openapi(
           },
         },
       },
-      ...errorResponses(401, 404),
+      ...errorResponses(401, 403, 404),
     } as any,
   }),
   async (ctx) => {
     const { id } = ctx.req.valid('param');
     const authUser: AuthUser = ctx.req['user'];
+    assertCanManage(authUser);
+    const target = await getUserById(ctx.env, authUser, id);
+    if (!target) {
+      throw new HTTPException(404, { message: `No user found with id: ${id}` });
+    }
+    if (target.role === RoleType.Owner) {
+      throw new HTTPException(403, {
+        message: 'The account owner cannot be removed',
+      });
+    }
     const isDeleted = await deleteUser(ctx.env, authUser, [id]);
     if (!isDeleted) {
       throw new HTTPException(404, { message: `No user found with id: ${id}` });
@@ -226,6 +278,7 @@ users.openapi(
 users.delete('/', async (ctx) => {
   const ids = (ctx.req.queries('user_id') || []).map(Number);
   const authUser: AuthUser = ctx.req['user'];
+  assertCanManage(authUser);
   const isDeleted = ids.length && (await deleteUser(ctx.env, authUser, ids));
   if (!isDeleted) {
     throw new HTTPException(404, {

@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
-import type { User } from "@/types/user";
+import type { User, UserRole, UserStatus } from "@/types/user";
 
 interface Props {
   user?: User;
@@ -30,10 +30,16 @@ interface Props {
   trigger?: React.ReactElement;
 }
 
-const ROLES = [
-  { label: "Admin", value: "admin" },
-  { label: "Member", value: "member" },
-  { label: "Viewer", value: "viewer" },
+// Roles a member can be given, values match `RoleType` in the API.
+// Owner is set at sign up and can't be assigned.
+const ROLES: { label: string; value: UserRole }[] = [
+  { label: "Admin", value: "Admin" },
+  { label: "Staff", value: "Staff" },
+];
+
+const STATUSES: { label: string; value: UserStatus }[] = [
+  { label: "Active", value: "active" },
+  { label: "Disabled", value: "disabled" },
 ];
 
 export function InviteUserDialog({ user, open: controlledOpen, onOpenChange, trigger }: Props) {
@@ -43,15 +49,18 @@ export function InviteUserDialog({ user, open: controlledOpen, onOpenChange, tri
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState("member");
+  const [role, setRole] = useState<UserRole>("Staff");
+  const [status, setStatus] = useState<UserStatus>("active");
   const queryClient = useQueryClient();
   const isEdit = !!user;
+  const isOwner = user?.role === "Owner";
 
   useEffect(() => {
     if (open) {
       setName(user?.name ?? "");
       setEmail(user?.email ?? "");
-      setRole(user?.role ?? "member");
+      setRole(user?.role ?? "Staff");
+      setStatus(user?.status ?? "active");
     }
   }, [open, user]);
 
@@ -66,7 +75,7 @@ export function InviteUserDialog({ user, open: controlledOpen, onOpenChange, tri
   });
 
   const updateMutation = useMutation({
-    mutationFn: () => api.users.update(user!.user_id, { name, email, role }),
+    mutationFn: () => api.users.update(user!.user_id, { name, role, status }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["users"] });
       toast.success("Member updated");
@@ -119,19 +128,44 @@ export function InviteUserDialog({ user, open: controlledOpen, onOpenChange, tri
           </div>
           <div className="space-y-2">
             <Label>Role</Label>
-            <Select items={ROLES} value={role} onValueChange={(v) => v && setRole(v)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ROLES.map((r) => (
-                  <SelectItem key={r.value} value={r.value}>
-                    {r.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {isOwner ? (
+              <Input value="Owner" disabled />
+            ) : (
+              <Select items={ROLES} value={role} onValueChange={(v) => v && setRole(v as UserRole)}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLES.map((r) => (
+                    <SelectItem key={r.value} value={r.value}>
+                      {r.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
+          {isEdit && !isOwner && (
+            <div className="space-y-2">
+              <Label>Status</Label>
+              <Select
+                items={STATUSES}
+                value={status}
+                onValueChange={(v) => v && setStatus(v as UserStatus)}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {STATUSES.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => setOpen(false)}>
