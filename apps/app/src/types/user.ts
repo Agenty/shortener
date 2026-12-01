@@ -1,9 +1,17 @@
+/** Matches `RoleType` in apps/api/models/auth-user.ts */
+export type UserRole = "Owner" | "Admin" | "Staff" | "Custom";
+
+/** Matches `UserStatus` in apps/api/models/auth-user.ts */
+export type UserStatus = "active" | "disabled" | "suspended" | "expired";
+
 export interface User {
   user_id: number;
   name: string;
   email: string;
-  role: string;
-  is_enabled: boolean | number;
+  role: UserRole;
+  status: UserStatus;
+  is_verified?: boolean | number;
+  last_login_at?: string | null;
   created_at: string;
   updated_at: string | null;
 }
@@ -19,9 +27,11 @@ export interface UsersResponse {
 export interface UserCreatePayload {
   name: string;
   email: string;
-  role: string;
+  role: UserRole;
 }
 
-export type UserUpdatePayload = Partial<UserCreatePayload> & {
-  is_enabled?: boolean | number;
-};
+export interface UserUpdatePayload {
+  name: string;
+  role: UserRole;
+  status: UserStatus;
+}

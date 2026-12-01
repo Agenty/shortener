@@ -1,5 +1,5 @@
 import { User, UserUpdate } from '../models/user';
-import { AuthUser, UserStatus } from '../models/auth-user';
+import { AuthUser, RoleType, UserStatus } from '../models/auth-user';
 import { TableResult, toTableResult } from '../models/table';
 import { nanoid } from 'nanoid';
 import { hashPassword } from '../helper/utility';
@@ -100,12 +100,13 @@ export const deleteUser = async (
 ): Promise<boolean> => {
   const stmt = env.DB.prepare(
     `
-      DELETE FROM Users 
-      WHERE user_id = ? and account_id = ?`
+      DELETE FROM Users
+      WHERE user_id = ? and account_id = ? and role != ?`
   );
 
+  // The Owner is never deleted, also guards the bulk delete
   const result = await env.DB.batch(
-    user_ids.map((id) => stmt.bind(id, authUser.account_id))
+    user_ids.map((id) => stmt.bind(id, authUser.account_id, RoleType.Owner))
   );
   return result.every((x) => x.meta.changes > 0);
 };

@@ -10,5 +10,11 @@ export function useAuthUser() {
     staleTime: 5 * 60 * 1000,
   });
 
-  return { user, isLoading, isAdmin: !!user?.level };
+  return {
+    user,
+    isLoading,
+    isAdmin: !!user?.level,
+    // Account Owner and Admins can add, edit and remove team members
+    canManageMembers: user?.role === "Owner" || user?.role === "Admin",
+  };
 }

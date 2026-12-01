@@ -49,6 +49,8 @@ export const WHITELISTED_DOMAINS = new Set([
   'docs.google.com',
   'drive.google.com',
   'maps.google.com',
+  // Google Maps share links, only redirect to Google Maps (not all of goo.gl)
+  'maps.app.goo.gl',
   'play.google.com',
   'chromewebstore.google.com',
   'meet.google.com',
@@ -83,7 +85,13 @@ export const WHITELISTED_DOMAINS = new Set([
   'chatgpt.com',
   'openai.com',
   'anthropic.com',
+  'claude.ai',
   'duolingo.com',
+
+  // Software reviews
+  'capterra.com',
+  'g2.com',
+  'trustpilot.com',
 
   // Apps & games
   'mozilla.org',
