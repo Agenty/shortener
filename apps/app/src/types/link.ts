@@ -34,6 +34,7 @@ export const initialLinkForm: LinkFormState = {
 export interface LinkCreatePayload {
   url: string;
   key?: string;
+  project_id?: Link["project_id"];
   expire_at?: string;
   password?: string;
   title?: string;

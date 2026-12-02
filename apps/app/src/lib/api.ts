@@ -212,6 +212,13 @@ export const api = {
       });
     },
 
+    update(key: string, data: LinkCreatePayload) {
+      return request<Link>(`/links/${key}`, {
+        method: "PUT",
+        body: JSON.stringify(data),
+      });
+    },
+
     delete(id: string) {
       return request<void>(`/links/${id}`, { method: "DELETE" });
     },
