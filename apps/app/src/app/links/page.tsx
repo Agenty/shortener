@@ -14,6 +14,7 @@ import {
   Link2,
   SearchX,
   QrCode,
+  Pencil,
 } from 'lucide-react';
 import { Link as RouterLink } from 'react-router';
 import { Button } from '@/components/ui/button';
@@ -86,11 +87,13 @@ function LinkActions({
   link,
   onCopy,
   onQr,
+  onEdit,
   onDelete,
 }: {
   link: Link;
   onCopy: (key: string) => void;
   onQr: (key: string) => void;
+  onEdit: (link: Link) => void;
   onDelete: (key: string) => void;
 }) {
   return (
@@ -99,6 +102,9 @@ function LinkActions({
         <MoreHorizontal className="h-4 w-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        <DropdownMenuItem onClick={() => onEdit(link)}>
+          <Pencil className="mr-2 h-4 w-4" /> Edit
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onCopy(link.key)}>
           <Copy className="mr-2 h-4 w-4" /> Copy
         </DropdownMenuItem>
@@ -123,11 +129,13 @@ function LinksGrid({
   links,
   onCopy,
   onQr,
+  onEdit,
   onDelete,
 }: {
   links: Link[];
   onCopy: (key: string) => void;
   onQr: (key: string) => void;
+  onEdit: (link: Link) => void;
   onDelete: (key: string) => void;
 }) {
   return (
@@ -161,7 +169,7 @@ function LinksGrid({
                 <QrCode className="h-3 w-3" />
               </Button>
             </div>
-            <LinkActions link={link} onCopy={onCopy} onQr={onQr} onDelete={onDelete} />
+            <LinkActions link={link} onCopy={onCopy} onQr={onQr} onEdit={onEdit} onDelete={onDelete} />
           </div>
           <a
             href={link.url}
@@ -196,11 +204,13 @@ function LinksTable({
   links,
   onCopy,
   onQr,
+  onEdit,
   onDelete,
 }: {
   links: Link[];
   onCopy: (key: string) => void;
   onQr: (key: string) => void;
+  onEdit: (link: Link) => void;
   onDelete: (key: string) => void;
 }) {
   return (
@@ -268,7 +278,7 @@ function LinksTable({
                 {new Date(link.created_at).toLocaleDateString()}
               </TableCell>
               <TableCell>
-                <LinkActions link={link} onCopy={onCopy} onQr={onQr} onDelete={onDelete} />
+                <LinkActions link={link} onCopy={onCopy} onQr={onQr} onEdit={onEdit} onDelete={onDelete} />
               </TableCell>
             </TableRow>
           ))}
@@ -283,6 +293,7 @@ export default function Links() {
   const [page, setPage] = useQueryState('page', { defaultValue: '1' });
   const [deleteKey, setDeleteKey] = useState<string | null>(null);
   const [qrKey, setQrKey] = useState<string | null>(null);
+  const [editLink, setEditLink] = useState<Link | null>(null);
   const [view, setView] = useViewPreference('links-view');
   const queryClient = useQueryClient();
 
@@ -412,9 +423,9 @@ export default function Links() {
         !error &&
         links.length > 0 &&
         (view === 'grid' ? (
-          <LinksGrid links={links} onCopy={copyLink} onQr={setQrKey} onDelete={setDeleteKey} />
+          <LinksGrid links={links} onCopy={copyLink} onQr={setQrKey} onEdit={setEditLink} onDelete={setDeleteKey} />
         ) : (
-          <LinksTable links={links} onCopy={copyLink} onQr={setQrKey} onDelete={setDeleteKey} />
+          <LinksTable links={links} onCopy={copyLink} onQr={setQrKey} onEdit={setEditLink} onDelete={setDeleteKey} />
         ))}
 
       {/* Pagination */}
@@ -445,6 +456,7 @@ export default function Links() {
       )}
 
       <QrCodeDialog linkKey={qrKey} onOpenChange={(open) => !open && setQrKey(null)} />
+      <CreateLinkDialog link={editLink} onClose={() => setEditLink(null)} />
 
       {/* Delete confirmation */}
       <AlertDialog

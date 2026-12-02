@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Plus, Loader2, Copy, Check, Eye, EyeOff, Trash2, Globe, Smartphone, Tablet, Calendar, Link2, Lock, Share2, ChevronDown, Shuffle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,7 +23,7 @@ import { toast } from "sonner";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api";
 import { SHORT_DOMAIN } from "@/env";
-import type { LinkCreatePayload, LinkFormState, UrlMeta, GeoTarget } from "@/types/link";
+import type { Link, LinkCreatePayload, LinkFormState, UrlMeta, GeoTarget } from "@/types/link";
 import type { Domain } from "@/types/domain";
 import { initialLinkForm } from "@/types/link";
 import { UnverifiedDomainDialog } from "@/app/domains/components/UnverifiedDomainDialog";
@@ -41,8 +41,39 @@ const unverifiedHost = (error: Error) => {
   return hosts?.split(", ")[0].replace(/^www\./, "") || null;
 };
 
-export function CreateLinkDialog() {
-  const [open, setOpen] = useState(false);
+/** ISO date-time to the "YYYY-MM-DDTHH:mm" local value a datetime-local input expects */
+const toLocalInput = (iso?: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+};
+
+const toFormState = (l: Link): LinkFormState => ({
+  url: l.url,
+  key: l.key,
+  expire_at: toLocalInput(l.expire_at),
+  password: l.password || "",
+  title: l.title || "",
+  description: l.description || "",
+  image: l.image || "",
+  ios: l.ios || "",
+  android: l.android || "",
+  params: { ...initialLinkForm.params, ...(l.params || {}) },
+  geo: (l.geo || []).map((g) => ({ ...g })),
+});
+
+interface CreateLinkDialogProps {
+  /** Pass to use the dialog for editing: a link opens it prefilled, null keeps it closed */
+  link?: Link | null;
+  /** Called when the edit dialog closes */
+  onClose?: () => void;
+}
+
+export function CreateLinkDialog({ link: editing, onClose }: CreateLinkDialogProps = {}) {
+  const isEdit = editing !== undefined;
+  const [createOpen, setCreateOpen] = useState(false);
+  const open = isEdit ? !!editing : createOpen;
   const [link, setLink] = useState<LinkFormState>({ ...initialLinkForm, params: { ...initialLinkForm.params }, geo: [] });
   const [meta, setMeta] = useState<{ data: UrlMeta | null; loading: boolean }>({ data: null, loading: false });
   const [showPassword, setShowPassword] = useState(false);
@@ -60,14 +91,32 @@ export function CreateLinkDialog() {
     setMeta({ data: null, loading: false });
   };
 
+  const setOpen = (v: boolean) => {
+    if (isEdit) {
+      if (!v) onClose?.();
+    } else {
+      setCreateOpen(v);
+    }
+  };
+
+  // Prefill the form whenever a link is opened for editing
+  useEffect(() => {
+    if (!editing) return;
+    setLink(toFormState(editing));
+    setShowPassword(false);
+    fetchMeta(editing.url);
+  }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const mutation = useMutation({
-    mutationFn: (data: LinkCreatePayload) => api.links.create(data),
-    onSuccess: (created) => {
-      toast.success("Short link created successfully!", {
-        description: created.short_url,
+    mutationFn: (data: LinkCreatePayload) =>
+      editing ? api.links.update(editing.key, data) : api.links.create(data),
+    onSuccess: (saved) => {
+      const shortUrl = saved.short_url || `https://${SHORT_DOMAIN}/${saved.key}`;
+      toast.success(isEdit ? "Short link updated successfully!" : "Short link created successfully!", {
+        description: shortUrl,
         action: {
           label: "Copy",
-          onClick: () => navigator.clipboard.writeText(created.short_url),
+          onClick: () => navigator.clipboard.writeText(shortUrl),
         },
       });
       queryClient.invalidateQueries({ queryKey: ["links"] });
@@ -77,7 +126,7 @@ export function CreateLinkDialog() {
     onError: async (error: Error) => {
       const host = unverifiedHost(error);
       if (!host) {
-        toast.error(error.message || "Failed to create link");
+        toast.error(error.message || (isEdit ? "Failed to update link" : "Failed to create link"));
         return;
       }
       setUnverified(host);
@@ -118,17 +167,20 @@ export function CreateLinkDialog() {
   const handleUrlBlur = () => {
     if (!link.url) return;
     fetchMeta(link.url);
-    if (!link.key) updateLink("key", randomKey());
+    if (!link.key && !isEdit) updateLink("key", randomKey());
   };
 
-  const handleCreate = () => {
+  // An update replaces every option, so the payload always carries the full form;
+  // a field left empty is cleared on the link
+  const handleSubmit = () => {
     if (!link.url) { toast.error("Please enter a URL"); return; }
     const filteredParams = Object.fromEntries(
       Object.entries(link.params).filter(([, v]) => v)
     ) as Record<string, string>;
     const payload: LinkCreatePayload = {
       url: link.url,
-      ...(link.key ? { key: link.key } : {}),
+      ...(link.key && !isEdit ? { key: link.key } : {}),
+      ...(editing?.project_id ? { project_id: editing.project_id } : {}),
       ...(link.expire_at ? { expire_at: new Date(link.expire_at).toISOString() } : {}),
       ...(link.password ? { password: link.password } : {}),
       ...(link.title ? { title: link.title } : {}),
@@ -166,13 +218,15 @@ export function CreateLinkDialog() {
 
   return (
     <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) resetForm(); }}>
-      <DialogTrigger render={<Button />}>
-        <Plus className="mr-2 h-4 w-4" /> Create Link
-      </DialogTrigger>
+      {!isEdit && (
+        <DialogTrigger render={<Button />}>
+          <Plus className="mr-2 h-4 w-4" /> Create Link
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-4xl max-h-[90vh] overflow-hidden p-0">
         <div className="flex flex-col h-full max-h-[90vh]">
           <DialogHeader className="px-6 pt-6 pb-4">
-            <DialogTitle className="text-xl">Short Link Builder</DialogTitle>
+            <DialogTitle className="text-xl">{isEdit ? "Edit Short Link" : "Short Link Builder"}</DialogTitle>
           </DialogHeader>
 
           <div className="flex flex-1 overflow-hidden">
@@ -193,7 +247,8 @@ export function CreateLinkDialog() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="key">
-                    Short Link <span className="font-normal text-muted-foreground">(optional)</span>
+                    Short Link{" "}
+                    {!isEdit && <span className="font-normal text-muted-foreground">(optional)</span>}
                   </Label>
                   <div className="flex items-center gap-0">
                     <span className="inline-flex items-center h-10 px-3 rounded-l-md border border-r-0 bg-muted text-sm text-muted-foreground">
@@ -205,18 +260,21 @@ export function CreateLinkDialog() {
                       maxLength={32}
                       value={link.key}
                       onChange={(e) => updateLink("key", e.target.value.replace(/[^A-Za-z0-9_-]/g, ""))}
+                      readOnly={isEdit}
                       className="rounded-l-none"
                     />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="ml-1 shrink-0"
-                      title="Generate a random key"
-                      onClick={() => updateLink("key", randomKey())}
-                    >
-                      <Shuffle className="h-4 w-4" />
-                    </Button>
+                    {!isEdit && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="icon"
+                        className="ml-1 shrink-0"
+                        title="Generate a random key"
+                        onClick={() => updateLink("key", randomKey())}
+                      >
+                        <Shuffle className="h-4 w-4" />
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       variant="outline"
@@ -231,7 +289,9 @@ export function CreateLinkDialog() {
                   </div>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Customize the back-half, or leave it blank to auto-generate.
+                  {isEdit
+                    ? "The short link stays the same, so shared links and printed QR codes keep working."
+                    : "Customize the back-half, or leave it blank to auto-generate."}
                 </p>
               </div>
 
@@ -437,9 +497,9 @@ export function CreateLinkDialog() {
 
               {/* Sticky footer */}
               <div className="sticky bottom-0 bg-background pt-4 pb-2 border-t">
-                <Button className="w-full" onClick={handleCreate} disabled={mutation.isPending}>
+                <Button className="w-full" onClick={handleSubmit} disabled={mutation.isPending}>
                   {mutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Create Short Link
+                  {isEdit ? "Save Changes" : "Create Short Link"}
                 </Button>
               </div>
             </div>
@@ -545,7 +605,7 @@ export function CreateLinkDialog() {
         <VerifyDomainDialog
           domain={verifying}
           onOpenChange={(v) => !v && setVerifying(null)}
-          onVerified={handleCreate}
+          onVerified={handleSubmit}
         />
       </DialogContent>
     </Dialog>
