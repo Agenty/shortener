@@ -36,3 +36,5 @@ body:
           required: true
         - label: It is not a link shortener
           required: true
+        - label: It is not an adult, gambling, betting, phishing, scam or otherwise illegal site
+          required: true
