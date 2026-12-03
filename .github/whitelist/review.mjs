@@ -18,12 +18,14 @@ const {
   DRY_RUN,
 } = process.env;
 const REVIEW_LABEL = 'needs-review';
+const REJECTED_LABEL = 'rejected';
 const REPO_URL = `https://github.com/${GITHUB_REPOSITORY}`;
 const dryRun = DRY_RUN === 'true';
 const SIGNATURE = '\n\n<sub>🤖 princeBot</sub>';
 
 const gh = async (path, init = {}) => {
-  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}${path}`, {
+  const base = path.startsWith('/search/') ? '' : `/repos/${GITHUB_REPOSITORY}`;
+  const res = await fetch(`https://api.github.com${base}${path}`, {
     ...init,
     headers: {
       ...(GITHUB_TOKEN && { Authorization: `Bearer ${GITHUB_TOKEN}` }),
@@ -58,6 +60,16 @@ const normalize = (value = '') => {
   const { hostname, domain, isIp } = parse(input.includes('://') ? input : `https://${input}`);
   if (!hostname || !domain || isIp) return;
   return { hostname: hostname.replace(/^www\./, ''), domain };
+};
+
+const requestedDomain = (issue) =>
+  normalize(sections(issue.body)['domain'] ?? issue.title.replace(/^whitelist request:?/i, ''));
+
+// An earlier rejected request for the same domain: it is discussed there, not in a new issue
+const findRejected = async (issue, target) => {
+  const q = `repo:${GITHUB_REPOSITORY} is:issue is:closed label:${REJECTED_LABEL} "${target.hostname}"`;
+  const { items } = await gh(`/search/issues?q=${encodeURIComponent(q)}&per_page=20`);
+  return items.find((i) => i.number !== issue.number && requestedDomain(i)?.hostname === target.hostname);
 };
 
 // The domain and its parents up to the registrable domain
@@ -242,12 +254,16 @@ const comment = (n, body) =>
   gh(`/issues/${n}/comments`, { method: 'POST', body: JSON.stringify({ body: body + SIGNATURE }) });
 const close = (n, state_reason) =>
   gh(`/issues/${n}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed', state_reason }) });
-const label = (n) => gh(`/issues/${n}/labels`, { method: 'POST', body: JSON.stringify({ labels: [REVIEW_LABEL] }) });
+const label = (n, name) => gh(`/issues/${n}/labels`, { method: 'POST', body: JSON.stringify({ labels: [name] }) });
 
 const handle = async (issue) => {
   const fields = sections(issue.body);
-  const target = normalize(fields['domain'] ?? issue.title.replace(/^whitelist request:?/i, ''));
+  const target = requestedDomain(issue);
   let verdict = hardRule(target);
+  if (!verdict) {
+    const earlier = await findRejected(issue, target);
+    if (earlier) verdict = { decision: 'duplicate', reason: `rejected in #${earlier.number}`, earlier: earlier.number };
+  }
   if (!verdict) {
     const site = await probe(target);
     const { text, ...summary } = site;
@@ -267,10 +283,14 @@ const handle = async (issue) => {
       await comment(issue.number, `✅ \`${domain}\` is already whitelisted, you can shorten links to it now.\n\nIf Shortener.dev is useful to you, please ⭐ [star the repo](${REPO_URL}) — thanks!`);
       return close(issue.number, 'completed');
     case 'reject':
-      await comment(issue.number, `Sorry, we can't whitelist this domain. ${verdict.reason}\n\nIf you own it, verify it from **Domains** in the dashboard instead, it works right away.`);
+      await comment(issue.number, `Sorry, we can't whitelist this domain. ${verdict.reason}\n\nIf you own it, verify it from **Domains** in the dashboard instead, it works right away.\n\nIf you think this is a mistake, comment here to ask for a review instead of opening a new request.`);
+      await label(issue.number, REJECTED_LABEL);
       return close(issue.number, 'not_planned');
+    case 'duplicate':
+      await comment(issue.number, `\`${domain}\` was already reviewed and rejected in #${verdict.earlier}. If you think that decision was wrong, comment on #${verdict.earlier} to ask for a review.`);
+      return close(issue.number, 'duplicate');
     default:
-      return label(issue.number); // left for a human, skipped on later runs
+      return label(issue.number, REVIEW_LABEL); // left for a human, skipped on later runs
   }
 };
 
