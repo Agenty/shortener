@@ -1,6 +1,23 @@
-# API, only the mcp and openapi specs are public
+# API and short links, only the mcp and openapi specs are public to search engines
 User-agent: *
 Allow: /$
 Allow: /mcp
 Allow: /openapi.json
 Disallow: /
+
+# Link preview crawlers need to fetch short links to build social cards
+User-agent: facebookexternalhit
+User-agent: Facebot
+User-agent: meta-externalagent
+User-agent: Twitterbot
+User-agent: LinkedInBot
+User-agent: Slackbot
+User-agent: Slackbot-LinkExpanding
+User-agent: Discordbot
+User-agent: WhatsApp
+User-agent: TelegramBot
+User-agent: Pinterestbot
+User-agent: redditbot
+User-agent: SkypeUriPreview
+User-agent: Embedly
+Allow: /

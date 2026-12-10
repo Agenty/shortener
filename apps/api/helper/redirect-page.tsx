@@ -130,10 +130,38 @@ const hostOf = (url: string) => {
   }
 };
 
-const RedirectPage: FC<{ url: string }> = ({ url }) => (
+/** Social media preview (Open Graph) set on the short link */
+export type LinkPreview = {
+  shortUrl: string;
+  title?: string | null;
+  description?: string | null;
+  image?: string | null;
+};
+
+const PreviewTags: FC<{ preview: LinkPreview }> = ({ preview }) => (
+  <>
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content={preview.shortUrl} />
+    {preview.title && <meta property="og:title" content={preview.title} />}
+    {preview.description && <meta property="og:description" content={preview.description} />}
+    {preview.description && <meta name="description" content={preview.description} />}
+    {preview.image && <meta property="og:image" content={preview.image} />}
+    <meta name="twitter:card" content={preview.image ? 'summary_large_image' : 'summary'} />
+    {preview.title && <meta name="twitter:title" content={preview.title} />}
+    {preview.description && <meta name="twitter:description" content={preview.description} />}
+    {preview.image && <meta name="twitter:image" content={preview.image} />}
+  </>
+);
+
+const RedirectPage: FC<{ url: string; preview?: LinkPreview }> = ({ url, preview }) => (
   <Layout
-    title="Redirecting..."
-    head={<meta http-equiv="refresh" content={`${REDIRECT_DELAY};url=${url}`} />}
+    title={preview?.title || 'Redirecting...'}
+    head={
+      <>
+        {preview && <PreviewTags preview={preview} />}
+        <meta http-equiv="refresh" content={`${REDIRECT_DELAY};url=${url}`} />
+      </>
+    }
   >
     <div class="spinner" />
     <h1>You are being redirected</h1>
@@ -204,7 +232,8 @@ const UnavailablePage: FC<{ reason: UnavailableReason }> = ({ reason }) => (
 
 const doc = (page: Child) => html`<!doctype html>${page}`;
 
-export const redirectPage = (url: string) => doc(<RedirectPage url={url} />);
+export const redirectPage = (url: string, preview?: LinkPreview) =>
+  doc(<RedirectPage url={url} preview={preview} />);
 
 export const passwordPage = (invalid: boolean) => doc(<PasswordPage invalid={invalid} />);
 
