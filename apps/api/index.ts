@@ -28,6 +28,7 @@ import { logger } from './middleware/logger';
 import { getLinkForRedirect, getRedirectUrl } from './services/links.service';
 import { passwordPage, redirectPage, unavailablePage } from './helper/redirect-page';
 import { setAnalytics } from './services/analytics.service';
+import { isbot } from 'isbot';
 import { processQueue, QueueMessage, rescanIfStale } from './services/moderation.service';
 
 /** Short link paths, e.g. /summer-sale */
@@ -251,7 +252,23 @@ app.notFound(async (ctx) => {
   );
   setAnalytics(ctx.env, link, ctx.req.raw, url);
 
-  return ctx.html(redirectPage(url), 200, {
+  // Link preview crawlers (Facebook, X, LinkedIn...) read the Open Graph tags. Without a
+  // custom preview, send them to the destination so the card shows its title and image
+  const hasPreview = Boolean(link.title || link.description || link.image);
+  if (!hasPreview && isbot(ctx.req.header("user-agent"))) {
+    return ctx.redirect(url, 302);
+  }
+
+  const preview = hasPreview
+    ? {
+        shortUrl: `${new URL(ctx.req.url).origin}/${key}`,
+        title: link.title,
+        description: link.description,
+        image: link.image,
+      }
+    : undefined;
+
+  return ctx.html(redirectPage(url, preview), 200, {
     "Cache-Control": "no-store",
   });
 });
