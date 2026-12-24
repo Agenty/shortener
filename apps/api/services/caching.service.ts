@@ -18,6 +18,15 @@ export const getCache = async (env: CloudflareBindings, key: string) => {
   }
 };
 
+/**
+ * Best effort: the Cache API is per data center, so other locations keep their
+ * copy until it expires (30 seconds)
+ */
+export const deleteCache = async (env: CloudflareBindings, key: string) => {
+  const cache = (caches as CacheStorage & { default: Cache }).default;
+  await cache.delete(getCacheKey(env, key));
+};
+
 export const setCache = async (env: CloudflareBindings, key: string, data: any) => {
   const cacheKey = getCacheKey(env, key);
   const cache = (caches as CacheStorage & { default: Cache }).default;

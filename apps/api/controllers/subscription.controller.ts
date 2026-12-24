@@ -21,8 +21,17 @@ import {
   cancelPaypalSubscription,
   createPaypalCheckout,
 } from '../services/paypal.service';
+import { requireManager } from '../helper/roles';
 
 const subscription = new Hono<{ Bindings: CloudflareBindings }>();
+
+// Buying and cancelling the plan: the Owner and Admins. Every member can see it (GET /)
+subscription.use('*', async (ctx, next) => {
+  if (ctx.req.method !== 'GET') {
+    requireManager(ctx.req['user'] as AuthUser, 'manage billing');
+  }
+  await next();
+});
 
 subscription.post(
   '/create-checkout-session',

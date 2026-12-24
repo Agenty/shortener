@@ -14,6 +14,18 @@ import { HTTPException } from 'hono/http-exception';
 import { tableSchema, toTableResult } from '../models/table';
 import { createApi, errorResponses, messageSchema } from '../helper/openapi';
 import { API_SAMPLES } from '../helper/api-samples';
+import { getProjectById } from '../services/projects.service';
+
+/** A link can only go in a project of its own account */
+const assertOwnProject = async (
+  env: CloudflareBindings,
+  authUser: AuthUser,
+  projectId?: number | null
+) => {
+  if (projectId && !(await getProjectById(env, projectId, authUser))) {
+    throw new HTTPException(400, { message: `No project found with id: ${projectId}` });
+  }
+};
 
 const links = createApi();
 
@@ -97,6 +109,7 @@ links.openapi(
   async (ctx) => {
     const authUser: AuthUser = ctx.req['user'];
     const link = ctx.req.valid('json') as Link;
+    await assertOwnProject(ctx.env, authUser, link.project_id);
     const totalLinks = await getLinkCount(ctx.env, authUser);
     if (totalLinks >= authUser.links_limit) {
       throw new HTTPException(402, {
@@ -180,6 +193,7 @@ links.openapi(
     const data = ctx.req.valid('json') as Link;
     const { key } = ctx.req.valid('param');
     const authUser: AuthUser = ctx.req['user'];
+    await assertOwnProject(ctx.env, authUser, data.project_id);
     const result = await updateLink(ctx.env, authUser, key, data);
     if (!result) {
       throw new HTTPException(404, {

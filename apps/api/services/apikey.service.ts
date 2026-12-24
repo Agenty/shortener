@@ -4,6 +4,11 @@ import { TableResult, toTableResult } from '../models/table';
 import { ApiKey } from '../models/api-key';
 import { addYears, getUnixTime } from 'date-fns';
 import { sign } from 'hono/jwt';
+import { deleteCache } from './caching.service';
+
+/** jwtAuth caches API keys, so disabling or deleting one applies sooner */
+const clearKeyCache = (env: CloudflareBindings, key_ids: Array<number>) =>
+  Promise.all(key_ids.map((id) => deleteCache(env, `authKey-${id}`))).catch(() => {});
 
 export const getApiKeys = async (
   env: CloudflareBindings,
@@ -78,6 +83,7 @@ export const updateApiKey = async (
   )
     .bind(data.name, data.is_enabled, key_id, authUser.user_id)
     .run();
+  if (meta.changes > 0) await clearKeyCache(env, [key_id]);
   return meta.changes > 0;
 };
 
@@ -95,5 +101,6 @@ export const deleteApiKey = async (
   const result = await env.DB.batch(
     key_ids.map((id) => stmt.bind(id, authUser.user_id))
   );
+  await clearKeyCache(env, key_ids);
   return result.every((x) => x.meta.changes > 0);
 };

@@ -4,16 +4,54 @@ import { createAccount } from './account.service';
 import { PlanType } from '../models/plan';
 import { welcomeEmail } from './emailer.service';
 import { HTTPException } from 'hono/http-exception';
-import { format, isBefore, subDays, subWeeks } from 'date-fns';
-import { getCache, setCache } from './caching.service';
+import { addDays, format, getUnixTime, isBefore, subDays, subWeeks } from 'date-fns';
+import { deleteCache, getCache, setCache } from './caching.service';
+import { sign } from 'hono/jwt';
+
+/**
+ * The `res` claim of password reset tokens: the last reset as unix seconds, 0
+ * if never reset. A reset changes it, so each reset link works only once
+ */
+export const passwordResetClaim = (authUser: Pick<AuthUser, 'password_reset_at'>) =>
+  authUser.password_reset_at
+    ? Math.floor(new Date(authUser.password_reset_at).getTime() / 1000)
+    : 0;
+
+/**
+ * A sign-in token for 15 days. Its `res` claim is the user's last password
+ * reset, read here rather than from the caller, whose copy may not have it.
+ * jwtAuth rejects tokens from before the latest reset, so a reset signs out
+ * every other session
+ */
+export const signSessionToken = async (
+  env: CloudflareBindings,
+  authUser: Pick<AuthUser, 'user_id' | 'account_id'>
+) => {
+  const row = await env.DB.prepare(
+    `SELECT password_reset_at FROM Users WHERE user_id = ? AND account_id = ?`
+  )
+    .bind(Number(authUser.user_id), Number(authUser.account_id))
+    .first<Pick<AuthUser, 'password_reset_at'>>();
+  return sign(
+    {
+      user_id: authUser.user_id,
+      account_id: authUser.account_id,
+      res: passwordResetClaim(row ?? {}),
+      exp: getUnixTime(addDays(new Date(), 15)),
+    },
+    env.JWT_SECRET
+  );
+};
 
 export const getUserById = async (
   env: CloudflareBindings,
   user_id: number,
-  account_id: number
+  account_id: number,
+  // Off when the result must be current, e.g. to check a reset token
+  useCache = true
 ) => {
   const cacheKey = `authUser-${user_id}`;
-  const cacheValue = await getCache(env, cacheKey);
+  const cacheValue = useCache && (await getCache(env, cacheKey));
   if (cacheValue) {
     return cacheValue;
   }
@@ -75,7 +113,7 @@ export const getUserByApiKeyId = async (
     a.account_id, a.plan, a.trial_end_at
     FROM ApiKeys as k
     INNER join Users as u 
-    ON k.account_id = u.account_id
+    ON k.user_id = u.user_id AND k.account_id = u.account_id
     INNER join Accounts as a 
     ON k.account_id = a.account_id 
     WHERE k.key_id = ? and k.is_enabled = 1`
@@ -160,6 +198,8 @@ export const resetPassword = async (
       Number(authUser.account_id)
     )
     .run();
+  // The cached copy has the old reset time, which would keep old sessions working
+  await deleteCache(env, `authUser-${authUser.user_id}`).catch(() => {});
   return success;
 };
 

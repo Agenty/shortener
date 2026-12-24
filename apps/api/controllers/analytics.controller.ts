@@ -37,7 +37,8 @@ const queryBuilder = (authUser: AuthUser, filter: AnalyticsQuery) => {
   return whereClause + filterClause(filter);
 };
 
-const CACHE_HEADERS = { 'Cache-Control': 'public, max-age=90' };
+// private: the response is this account's, shared caches must not keep it
+const CACHE_HEADERS = { 'Cache-Control': 'private, max-age=90' };
 
 analytics.openapi(
   createRoute({

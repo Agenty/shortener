@@ -1,8 +1,12 @@
 import { MiddlewareHandler } from 'hono';
-import { getUserByApiKeyId, getUserById } from '../services/auth.service';
+import {
+  getUserByApiKeyId,
+  getUserById,
+  passwordResetClaim,
+} from '../services/auth.service';
 import { HTTPException } from 'hono/http-exception';
 import { AuthUser, toAuthResponse } from '../models/auth-user';
-import { decode, verify } from 'hono/jwt';
+import { verify } from 'hono/jwt';
 
 export const jwtAuth = (): MiddlewareHandler => {
   return async (ctx, next) => {
@@ -13,19 +17,31 @@ export const jwtAuth = (): MiddlewareHandler => {
         throw new HTTPException(401, { message: `Unauthorized` });
       }
       const bearerToken = headerToken.split(' ').pop();
+      let payload: Record<string, any>;
       try {
-        const result = await verify(bearerToken, ctx.env.JWT_SECRET, 'HS256');
-        if (!result) {
-          throw new HTTPException(401, { message: `Unauthorized` });
-        }
+        payload = await verify(bearerToken, ctx.env.JWT_SECRET, 'HS256');
       } catch (err) {
         throw new HTTPException(401, { message: `Unauthorized` });
       }
-      const { payload } = decode(bearerToken);
+      // Single purpose tokens (password reset, email identify) never work as a session
+      if (!payload || payload.purpose) {
+        throw new HTTPException(401, { message: `Unauthorized` });
+      }
       let authUser: AuthUser;
       if (payload.account_id) {
         const { user_id, account_id } = payload as any;
         authUser = await getUserById(ctx.env, user_id, account_id);
+        // Signed in before the password was last reset. Tokens from before
+        // `res` existed have none and run out within 15 days
+        if (
+          authUser &&
+          typeof payload.res === 'number' &&
+          payload.res < passwordResetClaim(authUser)
+        ) {
+          throw new HTTPException(401, {
+            message: 'Your password was changed, please sign in again',
+          });
+        }
       } else if (payload.key_id) {
         const { key_id } = payload as any;
         authUser = await getUserByApiKeyId(ctx.env, key_id);
@@ -35,13 +51,14 @@ export const jwtAuth = (): MiddlewareHandler => {
         throw new HTTPException(401, { message: `Unauthorized` });
       }
 
-      const { url } = ctx.req;
-      if (url.includes('/admin') && !authUser.level) {
+      // `path` is what the router matches, percent-decoded. The raw url can
+      // hide it (/v1/%61dmin) or fake it (?next=/otp), so never check the url
+      if (path.startsWith('/v1/admin') && !authUser.level) {
         throw new HTTPException(401, { message: `Unauthorized` });
       }
 
       // Email not verified, 428 lets the app redirect to onboarding
-      if (!authUser.is_verified && !url.includes('/otp')) {
+      if (!authUser.is_verified && !path.startsWith('/v1/otp')) {
         throw new HTTPException(428, {
           message: 'Email not verified',
         });
