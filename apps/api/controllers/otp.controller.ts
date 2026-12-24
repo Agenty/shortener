@@ -4,9 +4,7 @@ import { OTPPurpose, OtpVerification, otpSchema } from '../models/otp';
 import _ from 'lodash';
 import { sendOtpEmail, welcomeEmail } from '../services/emailer.service';
 import { HTTPException } from 'hono/http-exception';
-import { addDays, getUnixTime } from 'date-fns';
-import { sign } from 'hono/jwt';
-import { verifyUser } from '../services/auth.service';
+import { signSessionToken, verifyUser } from '../services/auth.service';
 import { jsonValidator } from '../helper/validator';
 
 const otp = new Hono<{ Bindings: CloudflareBindings }>();
@@ -56,14 +54,7 @@ otp.post('/verify', jsonValidator(otpSchema), async (ctx) => {
       await welcomeEmail(ctx.env, authUser);
     }
 
-    const jwtToken = await sign(
-      {
-        user_id: authUser.user_id,
-        account_id: authUser.account_id,
-        exp: getUnixTime(addDays(new Date(), 15)),
-      },
-      ctx.env.JWT_SECRET
-    );
+    const jwtToken = await signSessionToken(ctx.env, authUser);
     return ctx.json(toAuthResponse(authUser, jwtToken), 200);
   }
   return ctx.json({ message: `OTP verified` }, 200);

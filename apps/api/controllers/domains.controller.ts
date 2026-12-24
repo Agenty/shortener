@@ -32,6 +32,18 @@ import { API_SAMPLES } from '../helper/api-samples';
 import { tableSchema, toTableResult } from '../models/table';
 import { addMinutes, getUnixTime } from 'date-fns';
 import { sign } from 'hono/jwt';
+import { getUserById } from '../services/user.service';
+
+/** A domain can only be assigned to a member of its own account */
+const assertOwnMember = async (
+  env: CloudflareBindings,
+  authUser: AuthUser,
+  userId?: number | null
+) => {
+  if (userId && !(await getUserById(env, authUser, userId))) {
+    throw new HTTPException(400, { message: `No team member found with id: ${userId}` });
+  }
+};
 
 const domains = createApi();
 
@@ -121,6 +133,7 @@ domains.openapi(
   async (ctx) => {
     const authUser: AuthUser = ctx.req['user'];
     const domain = ctx.req.valid('json') as Domain;
+    await assertOwnMember(ctx.env, authUser, domain.user_id);
     const totalDomains = await getDomainCount(ctx.env, authUser, domain.domain);
     if (totalDomains >= authUser.domains_limit) {
       throw new HTTPException(402, {
@@ -229,6 +242,7 @@ domains.openapi(
     const data = ctx.req.valid('json');
     const { id } = ctx.req.valid('param');
     const authUser: AuthUser = ctx.req['user'];
+    await assertOwnMember(ctx.env, authUser, data.user_id);
     const result = await updateDomain(ctx.env, authUser, id, data);
     if (!result) {
       throw new HTTPException(404, {

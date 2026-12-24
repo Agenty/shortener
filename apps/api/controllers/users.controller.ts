@@ -43,6 +43,22 @@ const assertAssignableRole = (role?: RoleType) => {
       message: 'The Owner role cannot be assigned',
     });
   }
+  // Custom has no permissions behind it
+  if (role && role !== RoleType.Admin && role !== RoleType.Staff) {
+    throw new HTTPException(400, { message: `Invalid role: ${role}, use Admin or Staff` });
+  }
+};
+
+/**
+ * Members are active or disabled. Suspended and expired are set by moderation
+ * and billing, and a member set to them would be told our AI suspended them
+ */
+const assertAssignableStatus = (status?: UserStatus) => {
+  if (status && status !== UserStatus.active && status !== UserStatus.disabled) {
+    throw new HTTPException(400, {
+      message: `Invalid status: ${status}, use active or disabled`,
+    });
+  }
 };
 
 /** The Owner can't be removed, and only the Owner can edit their own member record */
@@ -134,6 +150,7 @@ users.openapi(
     }
     const data = ctx.req.valid('json') as User;
     assertAssignableRole(data.role);
+    assertAssignableStatus(data.status);
     const result = await createUser(ctx.env, authUser, data);
     return ctx.json(result, 200);
   }
@@ -220,6 +237,7 @@ users.openapi(
       data.status = UserStatus.active;
     } else {
       assertAssignableRole(data.role);
+      assertAssignableStatus(data.status);
     }
     const result = await updateUser(ctx.env, authUser, id, data);
     if (!result) {

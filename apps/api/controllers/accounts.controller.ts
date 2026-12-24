@@ -8,6 +8,7 @@ import {
 } from '../services/account.service';
 import { AuthUser } from '../models/auth-user';
 import { jsonValidator } from '../helper/validator';
+import { requireManager, requireOwner } from '../helper/roles';
 
 const accounts = new Hono<{ Bindings: CloudflareBindings }>();
 
@@ -25,6 +26,8 @@ accounts.get('/', async (c) => {
 accounts.put('/', jsonValidator(accountSchema), async (c) => {
   const data = c.req.valid('json');
   const authUser: AuthUser = c.req['user'];
+  // Company, billing and tax details
+  requireManager(authUser, 'change the account details');
 
   const response = await updateAccount(c.env, authUser.account_id, data);
   if (!response) {
@@ -37,6 +40,8 @@ accounts.put('/', jsonValidator(accountSchema), async (c) => {
 
 accounts.delete('/', async (c) => {
   const authUser: AuthUser = c.req['user'];
+  // Deletes every member, link and domain of the account
+  requireOwner(authUser, 'delete the account');
 
   const response = await deleteAccount(c.env, authUser.account_id);
   if (!response) {

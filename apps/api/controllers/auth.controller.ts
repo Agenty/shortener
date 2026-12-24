@@ -24,11 +24,13 @@ import {
   getUserCountByIP,
   isDisposableEmail,
   verifyUser,
+  passwordResetClaim,
+  signSessionToken,
 } from '../services/auth.service';
 import { createAccount } from '../services/account.service';
 import { nanoid } from 'nanoid';
 import { PlanType } from '../models/plan';
-import { addDays, addMinutes, getUnixTime } from 'date-fns';
+import { addMinutes, getUnixTime } from 'date-fns';
 import { HTTPException } from 'hono/http-exception';
 import {
   sendOtpEmail,
@@ -49,15 +51,7 @@ const tokenSchema = z.object({
   }),
 });
 
-const signToken = (env: CloudflareBindings, authUser: AuthUser) =>
-  sign(
-    {
-      user_id: authUser.user_id,
-      account_id: authUser.account_id,
-      exp: getUnixTime(addDays(new Date(), 15)),
-    },
-    env.JWT_SECRET
-  );
+const signToken = signSessionToken;
 
 auth.openapi(
   createRoute({
@@ -246,10 +240,13 @@ auth.openapi(
     if (!authUser) {
       return ctx.json({ message }, 200);
     }
+    // `purpose` keeps it from working as a session (jwtAuth), `res` makes it single use
     const token = await sign(
       {
         user_id: authUser.user_id,
         account_id: authUser.account_id,
+        purpose: 'reset',
+        res: passwordResetClaim(authUser),
         exp: getUnixTime(addMinutes(new Date(), 15)),
       },
       ctx.env.JWT_SECRET
@@ -294,12 +291,15 @@ auth.openapi(
   async (ctx) => {
     const data = ctx.req.valid('json');
 
-    let tokenData: { user_id?: number; account_id?: number } = {};
+    // Only a reset link works here, a session token or API key doesn't
+    let tokenData: { user_id?: number; account_id?: number; res?: number } = {};
     try {
       const payload = await verify(data.token, ctx.env.JWT_SECRET, 'HS256');
+      if (payload.purpose !== 'reset') throw new Error('Not a reset token');
       tokenData = {
         user_id: Number(payload.user_id),
         account_id: Number(payload.account_id),
+        res: Number(payload.res),
       };
     } catch (err) {
       throw new HTTPException(400, { message: 'Invalid token' });
@@ -308,8 +308,14 @@ auth.openapi(
     const authUser = await getUserById(
       ctx.env,
       tokenData.user_id,
-      tokenData.account_id
+      tokenData.account_id,
+      false
     );
+    if (authUser && passwordResetClaim(authUser) !== tokenData.res) {
+      throw new HTTPException(400, {
+        message: 'This reset link was already used, request a new one',
+      });
+    }
     if (!authUser) {
       throw new HTTPException(400, {
         message: 'Invalid token or no account found',

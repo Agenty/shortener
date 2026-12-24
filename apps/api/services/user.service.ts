@@ -4,6 +4,11 @@ import { TableResult, toTableResult } from '../models/table';
 import { nanoid } from 'nanoid';
 import { hashPassword } from '../helper/utility';
 import { HTTPException } from 'hono/http-exception';
+import { deleteCache } from './caching.service';
+
+/** jwtAuth caches signed-in members, so a new role or status applies sooner */
+const clearAuthCache = (env: CloudflareBindings, user_ids: Array<number>) =>
+  Promise.all(user_ids.map((id) => deleteCache(env, `authUser-${id}`))).catch(() => {});
 
 export const getUsers = async (
   env: CloudflareBindings,
@@ -90,6 +95,7 @@ export const updateUser = async (
       user_id
     )
     .run();
+  if (meta.changes > 0) await clearAuthCache(env, [user_id]);
   return meta.changes > 0;
 };
 
@@ -108,6 +114,7 @@ export const deleteUser = async (
   const result = await env.DB.batch(
     user_ids.map((id) => stmt.bind(id, authUser.account_id, RoleType.Owner))
   );
+  await clearAuthCache(env, user_ids);
   return result.every((x) => x.meta.changes > 0);
 };
 

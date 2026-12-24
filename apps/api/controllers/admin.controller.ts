@@ -29,6 +29,16 @@ import {
 
 const admin = new Hono<{ Bindings: CloudflareBindings }>();
 
+// Staff only, checked on the router itself so it holds however the URL was
+// written and wherever the router is mounted
+admin.use('*', async (ctx, next) => {
+  const authUser: AuthUser = ctx.req['user'];
+  if (!authUser?.level) {
+    throw new HTTPException(401, { message: 'Unauthorized' });
+  }
+  await next();
+});
+
 admin.get('/users', async (ctx) => {
   const users = await getAllUsers(ctx.env);
   if (!users) {

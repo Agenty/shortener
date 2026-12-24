@@ -4,12 +4,13 @@ import {
   getGithubConsentUri,
   getGoogleConsentUri,
   googleCallBack,
+  signSessionToken,
 } from '../services/auth.service';
 import { setCookie } from 'hono/cookie';
 import { CookieOptions } from 'hono/utils/cookie';
-import { addDays, getUnixTime } from 'date-fns';
+import { addDays } from 'date-fns';
 import { AuthUser, toAuthResponse } from '../models/auth-user';
-import { sign, verify } from 'hono/jwt';
+import { verify } from 'hono/jwt';
 import { HTTPException } from 'hono/http-exception';
 import {
   SEARCH_CONSOLE_CALLBACK,
@@ -55,14 +56,7 @@ oauth.get('/google', async (ctx) => {
       ctx.req.header('CF-Connecting-IP'),
       `${ctx.req.raw.cf?.country}`
     );
-    const token = await sign(
-      {
-        user_id: authUser.user_id,
-        account_id: authUser.account_id,
-        exp: getUnixTime(addDays(new Date(), 15)),
-      },
-      ctx.env.JWT_SECRET
-    );
+    const token = await signSessionToken(ctx.env, authUser);
 
     const authResponse = toAuthResponse(authUser, token);
     const options: CookieOptions = {
@@ -95,14 +89,7 @@ oauth.post('/google', async (ctx) => {
     ctx.req.header('CF-Connecting-IP'),
     `${ctx.req.raw.cf?.country}`
   );
-  const jwtToken = await sign(
-    {
-      user_id: authUser.user_id,
-      account_id: authUser.account_id,
-      exp: getUnixTime(addDays(new Date(), 15)),
-    },
-    ctx.env.JWT_SECRET
-  );
+  const jwtToken = await signSessionToken(ctx.env, authUser);
   return ctx.json(toAuthResponse(authUser, jwtToken), 200);
 });
 
