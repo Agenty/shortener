@@ -37,6 +37,7 @@ A few things to know:
 
 - The email must end with `@` followed by the exact domain you're verifying.
 - Public and disposable email providers, such as Gmail or Outlook addresses, are not accepted. Use Google Search Console instead.
+- Subdomains of shared hosting platforms, such as `example.github.io` or `example.s3.amazonaws.com`, can't be verified by email. Use Google Search Console instead.
 - You can request a new code once a minute. If the code expires, or you enter a wrong code too many times, click **Use a different email** and send a new one.
 
 ## Verify with Google Search Console

@@ -7,6 +7,7 @@ import {
   GlobalDomain,
   ParsedHost,
   isBlockedHost,
+  isSharedHosting,
   isWhitelistedHost,
   normalizeDomain,
   parseHost,
@@ -217,6 +218,12 @@ export const sendDomainOtp = async (
   email: string
 ) => {
   const emailDomain = email.split('@').pop().toLowerCase();
+  // These addresses don't exist, the emails would bounce
+  if (isSharedHosting(domain.domain) || isSharedHosting(emailDomain)) {
+    throw new HTTPException(400, {
+      message: `${domain.domain} is on a shared hosting platform and cannot be verified by email, use Google Search Console instead`,
+    });
+  }
   if (!isCoveredBy(domain.domain, emailDomain)) {
     throw new HTTPException(400, {
       message: `The email must end with @${domain.domain} to verify the ownership of ${domain.domain}`,
