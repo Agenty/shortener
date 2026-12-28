@@ -65,7 +65,7 @@ export const sendDomainOtpEmail = async (
   sendEmail(env, {
     from: NOREPLY,
     to: email,
-    subject: `Verify your domain ${domain} on ${BRAND}`,
+    subject: 'Verify your domain',
     html: await domainVerificationEmailHtml(authUser, domain, otp),
   });
 

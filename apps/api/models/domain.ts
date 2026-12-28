@@ -1,6 +1,7 @@
 import { z } from '@hono/zod-openapi';
 import { parse } from 'tldts';
 import { BLOCKED_DOMAINS, BLOCKED_TLDS } from '../data/blocked';
+import { REGISTRY_SUFFIXES, SHARED_HOSTING_DOMAINS } from '../data/shared-hosting';
 import { WHITELISTED_DOMAINS } from '../data/whitelisted';
 
 /**
@@ -56,6 +57,16 @@ export const isBlockedHost = (host: ParsedHost) =>
 
 export const isWhitelistedHost = (host: ParsedHost) =>
   host.candidates.some((d) => WHITELISTED_DOMAINS.has(d));
+
+/**
+ * `xyz.github.io` or `xyz.s3.amazonaws.com`, where anyone can host content on
+ * a subdomain but has no mailbox on it
+ */
+export const isSharedHosting = (hostname: string) => {
+  const { publicSuffix, isPrivate } = parse(hostname, { allowPrivateDomains: true });
+  if (isPrivate && !REGISTRY_SUFFIXES.has(publicSuffix)) return true;
+  return !!parseHost(hostname)?.candidates.some((d) => SHARED_HOSTING_DOMAINS.has(d));
+};
 
 const domainName = z
   .string()

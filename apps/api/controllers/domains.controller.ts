@@ -296,7 +296,7 @@ domains.openapi(
     path: '/{id}/otp',
     summary: 'Send domain verification code',
     description:
-      'Send a 6-digit one-time code to an email address on the domain (e.g. `admin@example.com` for `example.com`) to prove the domain ownership. The code is valid for 10 minutes. Public and disposable email providers are not accepted.',
+      'Send a 6-digit one-time code to an email address on the domain (e.g. `admin@example.com` for `example.com`) to prove the domain ownership. The code is valid for 10 minutes. Public and disposable email providers, and domains on shared hosting platforms (e.g. `example.github.io`), are not accepted.',
     request: {
       params: idParamSchema,
       body: {
